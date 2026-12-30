@@ -1,0 +1,14 @@
+# gateway: реестр манифестов, меню, прокси
+name: gateway
+image: registry.local/platform/gateway
+tag: 1.0.0
+port: 8000
+ingressPath: /api
+# Реестр приложений хранится в памяти процесса: с replicas > 1 приложения
+# будут видны только на одной реплике. Для масштабирования вынесите реестр в Redis/БД.
+replicas: 1
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+env:
+  INTERNAL_TOKEN: <вставьте из Secret>   # тот же, что у auth и приложений
+  MANIFEST_TTL: "300"

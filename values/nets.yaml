@@ -1,0 +1,14 @@
+# nets: демо-приложение «Сетевое оборудование»
+name: nets
+image: registry.local/apps/nets
+tag: 1.0.0
+port: 8000
+ingressPath: /api/nets
+replicas: 1
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+env:
+  AUTH_URL: http://auth.apps.svc:8000
+  REGISTRY_URL: http://gateway.apps.svc:8000
+  INTERNAL_TOKEN: <вставьте из Secret>   # тот же, что у auth и gateway
+  APP_BASE_URL: http://nets.apps.svc:8000 # адрес, по которому gateway обращается к сервису
