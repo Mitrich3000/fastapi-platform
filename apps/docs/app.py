@@ -9,7 +9,7 @@ from sqlalchemy import String, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from shared.baseapp import BaseApp
-from shared.db import make_engine
+from shared.db import add_missing_columns, make_engine
 from shared.deps import require_permission
 
 engine, SessionLocal = make_engine("sqlite:///documents.db", app_name="docs")  # DATABASE_URL → Postgres, иначе SQLite (демо)
@@ -29,6 +29,7 @@ class Item(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    add_missing_columns(engine, Base)  # новые поля моделей появляются в старой базе
     with SessionLocal() as s:
         if s.scalars(select(Item)).first():
             return

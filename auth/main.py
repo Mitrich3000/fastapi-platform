@@ -23,7 +23,7 @@ from sqlalchemy import Column, ForeignKey, String, Table, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from auth.ldap import LdapAuth, LdapSettings, LdapUnavailable
-from shared.db import make_engine
+from shared.db import add_missing_columns, make_engine
 from shared.deps import get_current_user, require_internal, require_permission
 from shared.security import issue_token
 
@@ -153,8 +153,20 @@ def provision_ldap_user(info: dict, ldap_groups: list[str]) -> int:
 
 
 def seed() -> None:
-    """Сид демо-данных: группы admins/users и два пользователя (только для AUTH_MODE=local)."""
+    """Сид демо-данных: группы admins/users и два пользователя."""
+    init_schema()
+
+
+def init_schema() -> None:
+    """Создаёт отсутствующие таблицы и добавляет в старые колонки из новых моделей."""
     Base.metadata.create_all(engine)
+    added = add_missing_columns(engine, Base.metadata)
+    if added:
+        logger.warning("auth: в базу добавлены колонки %s", ", ".join(added))
+
+
+def seed() -> None:
+    init_schema()
     with SessionLocal() as s:
         if s.scalars(select(User)).first():
             return
