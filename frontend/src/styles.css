@@ -192,13 +192,53 @@ p { margin: 8px 0; }
   font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 .tabs__tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 500; }
-.group { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.group__head { display: flex; align-items: center; gap: 12px; }
-.group__head h3 { flex: 1; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .checks--inline { gap: 6px 14px; }
 .check { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; cursor: pointer; }
 .check input { accent-color: var(--primary); width: 16px; height: 16px; }
+
+/* ---------- админка: матрица прав ---------- */
+.panel--flush { padding: 0; gap: 0; }
+.panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; flex-wrap: wrap; }
+.panel__body { padding: 20px; }
+.panel__foot { display: flex; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.panel__foot .input { max-width: 320px; }
+
+.matrix-wrap { border: 0; border-radius: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); box-shadow: none; }
+.matrix { font-size: 14px; }
+.matrix th { position: sticky; top: 0; z-index: 2; background: #fafbfd; text-align: center; vertical-align: bottom; padding: 10px 12px; }
+.matrix .matrix__perm-col { text-align: left; min-width: 260px; }
+.matrix .matrix__group-col { min-width: 130px; border-left: 1px solid var(--border); }
+.matrix__group { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.matrix__group-name { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); font-weight: 600; }
+.matrix__count { display: block; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.matrix__quick { display: flex; justify-content: center; gap: 10px; margin-top: 4px; }
+.link { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--primary); cursor: pointer; }
+.link:hover { text-decoration: underline; }
+
+.matrix__section td { background: #f1f4f9; padding: 8px 14px; font-size: 13px; }
+.matrix__section td svg { color: var(--muted); vertical-align: -3px; margin-right: 6px; }
+.matrix__section td span { margin-left: 8px; }
+.matrix__perm { padding: 10px 14px; }
+.matrix__perm-title { font-weight: 500; }
+.matrix__code { font-size: 12px; color: var(--muted); font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.matrix__cell { text-align: center; border-left: 1px solid var(--border); padding: 8px; }
+.matrix__total { text-align: center; border-left: 1px solid var(--border); font-weight: 600; font-size: 14px; }
+.matrix__dirty { color: #d98a0b; font-size: 10px; vertical-align: 2px; }
+
+/* переключатель-квадрат с галочкой */
+.switch { display: inline-grid; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch__box {
+  width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid #c5ccd8; background: #fff;
+  display: grid; place-items: center; color: transparent; transition: all 0.12s; margin: 0 auto;
+}
+.switch:hover .switch__box { border-color: var(--primary); }
+.switch--on .switch__box { background: var(--primary); border-color: var(--primary); color: #fff; }
+.switch--changed .switch__box { box-shadow: 0 0 0 3px rgba(217, 138, 11, 0.35); }
+.switch input:focus-visible + .switch__box { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch input:disabled ~ .switch__box { opacity: 0.6; cursor: wait; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- адаптивность ---------- */
 @media (max-width: 900px) {

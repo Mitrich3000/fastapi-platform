@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api, ApiError } from '../api'
 import { auth } from '../auth'
+import { menu } from '../menu'
 
 const users = ref([])
 const groups = ref([])
@@ -12,14 +13,6 @@ const error = ref('')
 const notice = ref('')
 const tab = ref('groups')
 const newGroupName = ref('')
-const savingId = ref(null)
-
-// локальные правки, пока администратор не нажал «Сохранить»
-const userGroups = ref({}) // id -> Set<string>
-const groupPerms = ref({}) // id -> Set<string>
-
-const permCodes = computed(() => permissions.value.map((p) => p.code))
-const sortedGroups = computed(() => [...groups.value].sort((a, b) => a.id - b.id))
 
 async function load() {
   loading.value = true
@@ -37,10 +30,83 @@ async function load() {
     loading.value = false
   }
 }
+const savingId = ref(null)
 
-onMounted(load)
+// локальные правки, пока администратор не нажал «Сохранить»
+const userGroups = ref({}) // id -> Set<string>
+const groupPerms = ref({}) // id -> Set<string>
+
+const permCodes = computed(() => permissions.value.map((p) => p.code))
+const sortedGroups = computed(() => [...groups.value].sort((a, b) => a.id - b.id))
+
+/** Права, сгруппированные по приложению: [{key, title, icon, perms}] */
+const permGroups = computed(() => {
+  const appTitle = (key, perm) => {
+    if (key === "admin") return "Администрирование"
+    const fromMenu = menu.items.find((i) => i.app === key)?.title
+    if (fromMenu) return fromMenu
+    const cut = (perm?.title || "").split(/:\s*/)
+    return cut.length > 1 ? cut[1] : key
+  }
+  const sections = new Map()
+  for (const p of permissions.value) {
+    const key = p.app || p.code.split(".")[0] || "other"
+    if (!sections.has(key)) sections.set(key, { key, title: "", icon: "shield", perms: [] })
+    sections.get(key).perms.push(p)
+  }
+  for (const section of sections.values()) {
+    section.title = appTitle(section.key, section.perms[0])
+    section.icon = section.key === "admin" ? "shield" : (menu.items.find((i) => i.app === section.key)?.icon || "folder")
+    // сначала права просмотра, затем остальные
+    section.perms.sort((x, y) => (x.code.endsWith(".view") ? -1 : 0) - (y.code.endsWith(".view") ? -1 : 0) || x.code.localeCompare(y.code))
+  }
+  // раздел администрирования — первым, остальные — по названию
+  return [...sections.values()].sort((x, y) => (y.key === "admin") - (x.key === "admin") || x.title.localeCompare(y.title))
+})
+
+function plural(n, forms) {
+  const cases = [2, 0, 1, 1, 1, 2]
+  return forms[n % 100 > 4 && n % 100 < 20 ? 2 : cases[n % 10 < 5 ? n % 10 : 5]]
+}
+
+const groupUserCount = (g) => users.value.filter((u) => inGroup(u.id, g.name)).length
+
+function originalPerms(gid) {
+  return new Set(groups.value.find((g) => g.id === gid)?.permissions || [])
+}
+
+const isChanged = (gid, code) => (groupPerms.value[gid]?.has(code) ?? false) !== originalPerms(gid).has(code)
+const isDirty = (gid) => permCodes.value.some((code) => isChanged(gid, code))
+const dirtyGroups = computed(() => sortedGroups.value.filter((g) => isDirty(g.id)))
+
+function setAll(g, value) {
+  const set = groupPerms.value[g.id]
+  if (!set) return
+  if (value) permCodes.value.forEach((c) => set.add(c))
+  else set.clear()
+}
+
+async function saveAll() {
+  for (const g of dirtyGroups.value) {
+    await run(g.id, () => api.setGroupPermissions(g.id, [...(groupPerms.value[g.id] || [])]), `Права группы «${g.name}» обновлены`)
+    if (error.value) return
+  }
+}
+
+const saveUserGroups = (u) =>
+  run(u.id, () => api.setUserGroups(u.id, [...(userGroups.value[u.id] || [])]), `Группы пользователя ${u.username} обновлены`)
+
+async function createGroup() {
+  const name = newGroupName.value.trim()
+  if (!name) return
+  await run('new', async () => {
+    await api.createGroup(name)
+    newGroupName.value = ''
+  }, `Группа «${name}» создана`)
+}
 
 function toggle(set, value) {
+  if (!set) return
   if (set.has(value)) set.delete(value)
   else set.add(value)
 }
@@ -64,20 +130,7 @@ async function run(id, fn, okText) {
   }
 }
 
-const saveUserGroups = (u) =>
-  run(u.id, () => api.setUserGroups(u.id, [...(userGroups.value[u.id] || [])]), `Группы пользователя ${u.username} обновлены`)
-
-const saveGroupPerms = (g) =>
-  run(g.id, () => api.setGroupPermissions(g.id, [...(groupPerms.value[g.id] || [])]), `Права группы «${g.name}» обновлены`)
-
-async function createGroup() {
-  const name = newGroupName.value.trim()
-  if (!name) return
-  await run('new', async () => {
-    await api.createGroup(name)
-    newGroupName.value = ''
-  }, `Группа «${name}» создана`)
-}
+onMounted(load)
 
 function hasPerm(gid, code) {
   return groupPerms.value[gid]?.has(code)
@@ -109,40 +162,87 @@ function inGroup(uid, name) {
 
     <p v-if="loading" class="muted">Загрузка…</p>
 
-    <!-- Группы и права -->
-    <section v-else-if="tab === 'groups'" class="panel">
-      <form class="toolbar" @submit.prevent="createGroup">
+    <!-- Группы и права: матрица «право × группа» -->
+    <section v-else-if="tab === 'groups'" class="panel panel--flush">
+      <div class="panel__head">
+        <div>
+          <h3>Права групп</h3>
+          <p class="muted small">Отметка в строке даёт группе это право. Изменения применяются после нового входа пользователя.</p>
+        </div>
+        <div class="toolbar__actions">
+          <button v-if="dirtyGroups.length" class="btn" type="button" @click="load">Отменить</button>
+          <button v-if="dirtyGroups.length" class="btn btn--primary" type="button" :disabled="savingId !== null" @click="saveAll">
+            <Icon name="check" :size="16" /> Сохранить ({{ dirtyGroups.length }})
+          </button>
+        </div>
+      </div>
+
+      <div v-if="!permGroups.length" class="panel__body muted">Права появятся после регистрации приложений.</div>
+      <div v-else class="table-wrap matrix-wrap">
+        <table class="table matrix">
+          <thead>
+            <tr>
+              <th class="matrix__perm-col">Право</th>
+              <th v-for="g in sortedGroups" :key="g.id" class="matrix__group-col">
+                <div class="matrix__group">
+                  <span class="matrix__group-name">{{ g.name }}</span>
+                  <span v-if="isDirty(g.id)" class="matrix__dirty" title="Есть несохранённые изменения">●</span>
+                </div>
+                <span class="matrix__count">{{ groupUserCount(g) }} чел.</span>
+                <span class="matrix__quick">
+                  <button class="link" type="button" @click="setAll(g, true)">все</button>
+                  <button class="link" type="button" @click="setAll(g, false)">ничего</button>
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-for="section in permGroups" :key="section.key">
+              <tr class="matrix__section">
+                <td :colspan="sortedGroups.length + 1">
+                  <Icon :name="section.icon" :size="16" />
+                  <strong>{{ section.title }}</strong>
+                  <span class="muted small">{{ section.perms.length }} {{ plural(section.perms.length, ['право', 'права', 'прав']) }}</span>
+                </td>
+              </tr>
+              <tr v-for="perm in section.perms" :key="perm.code">
+                <td class="matrix__perm">
+                  <div class="matrix__perm-title">{{ perm.title }}</div>
+                  <code class="matrix__code">{{ perm.code }}</code>
+                </td>
+                <td v-for="g in sortedGroups" :key="g.id" class="matrix__cell">
+                  <label class="switch" :class="{ 'switch--on': hasPerm(g.id, perm.code), 'switch--changed': isChanged(g.id, perm.code) }">
+                    <input
+                      type="checkbox"
+                      :checked="hasPerm(g.id, perm.code)"
+                      :disabled="savingId !== null"
+                      @change="toggle(groupPerms[g.id], perm.code)"
+                    />
+                    <span class="switch__box"><Icon name="check" :size="14" /></span>
+                    <span class="visually-hidden">{{ g.name }}: {{ perm.title }}</span>
+                  </label>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td class="muted small">Всего прав у группы</td>
+              <td v-for="g in sortedGroups" :key="g.id" class="matrix__total">
+                {{ groupPerms[g.id]?.size || 0 }}
+                <span v-if="isDirty(g.id)" class="matrix__dirty">●</span>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <form class="panel__foot" @submit.prevent="createGroup">
         <input v-model="newGroupName" class="input" placeholder="Название новой группы" required />
         <button class="btn btn--primary" type="submit" :disabled="savingId === 'new' || !newGroupName.trim()">
           <Icon name="plus" :size="16" /> Создать группу
         </button>
       </form>
-
-      <div v-for="g in sortedGroups" :key="g.id" class="group">
-        <div class="group__head">
-          <h3>{{ g.name }}</h3>
-          <span class="muted small">{{ groupPerms[g.id]?.size || 0 }} прав ·
-            {{ users.filter((u) => inGroup(u.id, g.name)).length }} пользователей</span>
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="savingId === g.id"
-            @click="saveGroupPerms(g)"
-          >Сохранить</button>
-        </div>
-        <div class="checks">
-          <label v-for="code in permCodes" :key="code" class="check">
-            <input
-              type="checkbox"
-              :checked="hasPerm(g.id, code)"
-              @change="toggle(groupPerms[g.id], code)"
-            />
-            <span>{{ code }}</span>
-          </label>
-          <span v-if="!permCodes.length" class="muted small">Права появятся после регистрации приложений.</span>
-        </div>
-      </div>
-      <p class="muted small">Права зашиты в токен: пользователь увидит изменения после нового входа.</p>
     </section>
 
     <!-- Пользователи -->
