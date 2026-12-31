@@ -1,0 +1,114 @@
+# Продакшен-подобный запуск платформы: Postgres + auth + gateway + приложения.
+#
+#   cp .env.example .env      # заполнить секреты и настройки LDAP
+#   docker compose up --build
+#
+# Интерфейс: http://localhost:8080  (nginx отдаёт фронтенд и направляет API-запросы
+# в gateway и auth). Сами сервисы наружу не открыты.
+#
+# В Kubernetes этому файлу соответствуют values/*.yaml под общий Helm-чарт.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-platform}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  auth:
+    build: .
+    environment: &app-env
+      SERVICE: auth
+      PORT: "8000"
+      AUTH_MODE: ${AUTH_MODE:-local}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?задайте AUTH_JWT_SECRET в .env}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?задайте INTERNAL_TOKEN в .env}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD}@db:5432/auth
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(sAMAccountName={login})}
+      LDAP_GROUP_MAP: ${LDAP_GROUP_MAP:-}
+      LDAP_USE_TLS: ${LDAP_USE_TLS:-0}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  gateway:
+    build: .
+    environment:
+      <<: *app-env
+      SERVICE: gateway
+      # реестр приложений хранится в памяти процесса gateway — одна реплика и один воркер
+      WORKERS: "1"
+    depends_on:
+      auth:
+        condition: service_started
+
+  web:
+    build: ./frontend
+    depends_on:
+      - gateway
+      - auth
+    depends_on:
+      auth:
+        condition: service_started
+
+  web:
+    build: ./frontend
+    depends_on:
+      - gateway
+      - auth
+    ports:
+      - "8080:80"
+
+  docs:
+    build: .
+    environment:
+      <<: *app-env
+      SERVICE: docs
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD}@db:5432/docs
+      AUTH_URL: http://auth:8000
+      REGISTRY_URL: http://gateway:8000
+      APP_BASE_URL: http://docs:8000
+    depends_on:
+      db:
+        condition: service_healthy
+
+  nets:
+    build: .
+    environment:
+      <<: *app-env
+      SERVICE: nets
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD}@db:5432/nets
+      AUTH_URL: http://auth:8000
+      REGISTRY_URL: http://gateway:8000
+      APP_BASE_URL: http://nets:8000
+    depends_on:
+      db:
+        condition: service_healthy
+
+  workers:
+    build: .
+    environment:
+      <<: *app-env
+      SERVICE: workers
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD}@db:5432/workers
+      AUTH_URL: http://auth:8000
+      REGISTRY_URL: http://gateway:8000
+      APP_BASE_URL: http://workers:8000
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

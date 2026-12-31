@@ -2,14 +2,14 @@
 # Платформе нужны только AUTH_URL и REGISTRY_URL (из переменных окружения).
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import String, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy import String, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from shared.baseapp import BaseApp
+from shared.db import make_engine
 from shared.deps import require_permission
 
-engine = create_engine("sqlite:///workers.db", connect_args={"check_same_thread": False})
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+engine, SessionLocal = make_engine("sqlite:///workers.db", app_name="workers")  # DATABASE_URL → Postgres, иначе SQLite (демо)
 
 
 class Base(DeclarativeBase):

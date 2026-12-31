@@ -49,8 +49,12 @@ def main() -> None:
     for name, port in apps:
         print(f"  {name:<8} apps.{name}.main:create_app  порт {port}")
 
-    env = dict(
-        os.environ,
+    env = dict(os.environ)
+    # В окружении может быть чужая DATABASE_URL (например, от другой системы) —
+    # демо всегда работает на SQLite. Для Postgres используйте docker compose.
+    if env.pop("DATABASE_URL", None):
+        print("[i] DATABASE_URL из окружения проигнорирована: демо использует SQLite")
+    env.update(
         INTERNAL_TOKEN=os.getenv("INTERNAL_TOKEN") or secrets.token_hex(16),
         AUTH_JWT_SECRET=os.getenv("AUTH_JWT_SECRET") or secrets.token_hex(32),
     )

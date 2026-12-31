@@ -28,14 +28,14 @@ APP_TEMPLATE = '''\
 # Платформе нужны только AUTH_URL и REGISTRY_URL (из переменных окружения).
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import String, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy import String, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from shared.baseapp import BaseApp
+from shared.db import make_engine
 from shared.deps import require_permission
 
-engine = create_engine("sqlite:///{module}.db", connect_args={{"check_same_thread": False}})
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+engine, SessionLocal = make_engine("sqlite:///{module}.db", app_name="{module}")  # DATABASE_URL → Postgres
 
 
 class Base(DeclarativeBase):
@@ -181,6 +181,7 @@ resources:
 env:
   AUTH_URL: http://auth.apps.svc:8000
   REGISTRY_URL: http://gateway.apps.svc:8000
+  DATABASE_URL: <из Secret>   # postgresql://... — база приложения
   INTERNAL_TOKEN: <вставьте из Secret>          # тот же, что у auth и gateway
   APP_BASE_URL: http://{module}.apps.svc:8000   # адрес, по которому gateway обращается к сервису
 '''

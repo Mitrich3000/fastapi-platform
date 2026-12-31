@@ -7,6 +7,7 @@ import pytest
 # Приложения создают SQLite-файлы относительно текущей папки — уводим их во временную.
 _TMP = tempfile.mkdtemp(prefix="platform-tests-")
 os.chdir(_TMP)
+os.environ.pop("DATABASE_URL", None)  # посторонняя переменная окружения не должна влиять на тесты
 os.environ["AUTH_DB"] = f"{_TMP}/auth.db"
 os.environ["INTERNAL_TOKEN"] = "test-internal-token"
 os.environ["AUTH_JWT_SECRET"] = "test-jwt-secret"

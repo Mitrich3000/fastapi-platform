@@ -1,17 +1,22 @@
-# auth: LDAP, группы/права, выпуск JWT
+# auth: вход (local или LDAP), группы/права, выпуск JWT
 name: auth
 image: registry.local/platform/auth
 tag: 1.0.0
 port: 8000
-ingressPath: /auth
+ingressPath: /auth-api
 replicas: 2
 resources:
   requests: { cpu: 100m, memory: 256Mi }
   limits: { cpu: 500m, memory: 512Mi }
 env:
-  AUTH_DB: /data/auth.db          # код читает AUTH_DB; для Postgres нужен другой движок в auth/main.py
-  AUTH_JWT_SECRET: <вставьте из Secret>
-  INTERNAL_TOKEN: <вставьте из Secret>   # общий секрет сервисных вызовов (/internal/*)
-  LDAP_URL: ldaps://ldap.corp.local       # на будущее: LDAP-bind пока не реализован
-  LDAP_BIND_DN: <из Secret>
+  DATABASE_URL: postgresql://auth:***@pg-main.apps.svc:5432/auth   # пароль подключить из Secret
+  AUTH_MODE: ldap                 # local — только для демо
+  AUTH_JWT_SECRET: <из Secret>
+  INTERNAL_TOKEN: <из Secret>     # общий секрет сервисных вызовов (/internal/*)
+  LDAP_URL: ldaps://ldap.corp.local:636
+  LDAP_BASE_DN: DC=corp,DC=local
+  LDAP_BIND_DN: CN=svc-platform,OU=Service,DC=corp,DC=local
   LDAP_BIND_PASSWORD: <из Secret>
+  LDAP_USER_FILTER: "(sAMAccountName={login})"
+  LDAP_GROUP_MAP: "it-admins=admins, all=users"
+  LDAP_USE_TLS: "1"

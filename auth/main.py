@@ -1,27 +1,38 @@
-"""Auth-сервис: вход (LDAP-заглушка), локальные группы и права, JWT.
+"""Auth-сервис: вход, локальные группы и права, JWT.
 
-Пользователи приходят из LDAP (в демо — локальная таблица-заглушка),
-группы и права — свои, локальные: их назначают в админке. Проверка пароля
-в демо — по хешу из таблицы; в продакшене замените её на LDAP-bind
-(подключитесь к каталогу с bind-учёткой из Secret и сверьте пароль).
+Проверка пароля зависит от AUTH_MODE:
+
+- ``local`` (демо): пароль сверяется с хешем в локальной таблице.
+- ``ldap`` (продакшен): пароль проверяется bind-ом в каталоге LDAP (auth/ldap.py).
+  Учётная запись создаётся в локальной базе при первом входе; группы и права
+  платформа хранит у себя и назначает в админке (либо переносит из LDAP через
+  LDAP_GROUP_MAP).
+
+База auth: DATABASE_URL (Postgres) либо SQLite-файл AUTH_DB для демо.
 """
 import hashlib
 import hmac
+import logging
 import os
 import threading
 import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import Column, ForeignKey, String, Table, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy import Column, ForeignKey, String, Table, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from auth.ldap import LdapAuth, LdapSettings, LdapUnavailable
+from shared.db import make_engine
 from shared.deps import get_current_user, require_internal, require_permission
 from shared.security import issue_token
 
+logger = logging.getLogger("auth")
+
+AUTH_MODE = os.getenv("AUTH_MODE", "local").strip().lower()  # local | ldap
 DB_PATH = os.getenv("AUTH_DB", "auth.db")
-engine = create_engine(f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False})
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+engine, SessionLocal = make_engine(f"sqlite:///{DB_PATH}", app_name="auth")
+_ldap = LdapAuth(LdapSettings())
 
 
 class Base(DeclarativeBase):
@@ -45,7 +56,9 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(256))
+    password_hash: Mapped[str] = mapped_column(String(256), default="")  # пусто для LDAP-пользователей
+    email: Mapped[str] = mapped_column(String(256), default="")
+    source: Mapped[str] = mapped_column(String(16), default="local")  # local | ldap
     display_name: Mapped[str] = mapped_column(String(128), default="")
     groups = relationship("Group", secondary=user_group, lazy="joined")
 
@@ -113,8 +126,34 @@ def reset_login_fails() -> None:
         _login_fails.clear()
 
 
+def provision_ldap_user(info: dict, ldap_groups: list[str]) -> int:
+    """Создаёт или обновляет локальную запись пользователя, вошедшего через LDAP.
+
+    Возвращает id пользователя. Группы, назначенные в админке, не трогаются:
+    из LDAP переносятся только те, что перечислены в LDAP_GROUP_MAP.
+    """
+    with SessionLocal() as s:
+        u = s.scalar(select(User).where(User.username == info["username"]))
+        if u is None:
+            u = User(username=info["username"], groups=[])
+            s.add(u)
+            logger.info("LDAP: новый пользователь %s", info["username"])
+        u.source = "ldap"
+        u.password_hash = ""  # пароль проверяет LDAP, локальный хеш больше не нужен
+        if info.get("display_name"):
+            u.display_name = info["display_name"]
+        if info.get("email"):
+            u.email = info["email"]
+        for name in ldap_groups:
+            g = s.scalar(select(Group).where(Group.name == name))
+            if g is not None and g not in u.groups:
+                u.groups.append(g)
+        s.commit()
+        return u.id
+
+
 def seed() -> None:
-    """Сид демо-данных: группы admins/users и два пользователя."""
+    """Сид демо-данных: группы admins/users и два пользователя (только для AUTH_MODE=local)."""
     Base.metadata.create_all(engine)
     with SessionLocal() as s:
         if s.scalars(select(User)).first():
@@ -122,10 +161,15 @@ def seed() -> None:
         admins = Group(name="admins")
         users = Group(name="users")
         admins.permissions.append(Permission(code="admin.panel", title="Доступ к админке", app="admin"))
-        s.add_all([
+        demo = [
             User(username="admin", password_hash=hash_pw("admin123"), display_name="Администратор", groups=[admins]),
             User(username="ivan", password_hash=hash_pw("ivan123"), display_name="Иван Петров", groups=[users]),
-        ])
+        ]
+        if AUTH_MODE == "ldap":
+            # в LDAP-режиме пароли не храним: записи нужны как шаблон групп для админки
+            for d in demo:
+                d.password_hash = ""
+        s.add_all(demo)
         s.commit()
 
 
@@ -143,19 +187,40 @@ class LoginIn(BaseModel):
 
 @app.post("/login")
 def login(body: LoginIn, request: Request):
-    """LDAP-заглушка: сверяем пароль с локальной таблицей и выпускаем JWT."""
+    """Вход: local — сверяем хеш из таблицы, ldap — bind в каталоге. Выпускаем JWT."""
     key = f"{body.username}@{request.client.host if request.client else '?'}"
     if _too_many_fails(key):
         raise HTTPException(status_code=429, detail="Слишком много попыток, подождите минуту")
+    try:
+        user_id = _authenticate(body.username, body.password)
+    except LdapUnavailable:
+        raise HTTPException(status_code=503, detail="Сервер аутентификации временно недоступен")
+    if user_id is None:
+        _record_fail(key)
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
     with SessionLocal() as s:
-        u = s.scalar(select(User).where(User.username == body.username))
-        if u is None or not verify_pw(body.password, u.password_hash):
-            _record_fail(key)
-            raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+        u = s.get(User, user_id)
         return {
             "access_token": issue_token(u.id, u.username, [g.name for g in u.groups], user_perms(u)),
             "display_name": u.display_name,
         }
+
+
+def _authenticate(username: str, password: str) -> int | None:
+    """Проверяет учётные данные и возвращает id локального пользователя либо None."""
+    if AUTH_MODE == "ldap":
+        if not _ldap.s.configured:
+            logger.error("AUTH_MODE=ldap, но LDAP_URL/LDAP_BASE_DN/LDAP_BIND_DN не заданы")
+            raise LdapUnavailable("LDAP не настроен")
+        info = _ldap.authenticate(username, password)
+        if info is None:
+            return None
+        return provision_ldap_user(info, _ldap.local_groups(info["ldap_groups"]))
+    with SessionLocal() as s:
+        u = s.scalar(select(User).where(User.username == username))
+        if u is None or u.source == "ldap" or not verify_pw(password, u.password_hash):
+            return None
+        return u.id
 
 
 @app.get("/me")
@@ -201,7 +266,8 @@ def _group_out(g: Group) -> dict:
 
 
 def _user_out(u: User) -> dict:
-    return {"id": u.id, "username": u.username, "display_name": u.display_name, "groups": [g.name for g in u.groups]}
+    return {"id": u.id, "username": u.username, "display_name": u.display_name, "email": u.email,
+            "source": u.source, "groups": [g.name for g in u.groups]}
 
 
 @app.get("/admin/users")
