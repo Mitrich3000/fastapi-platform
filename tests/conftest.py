@@ -35,9 +35,9 @@ def auth_client():
 @pytest.fixture
 def admin_token():
     # admin и ivan созданы сидом (auth.main.seed) с id 1 и 2
-    return issue_token(1, "admin", ["admins"], ["admin.panel", "docs.view", "docs.edit"])
+    return issue_token(1, "admin", ["admins"], ["admin.panel", "f5.view", "f5.edit"])
 
 
 @pytest.fixture
 def reader_token():
-    return issue_token(2, "ivan", ["users"], ["docs.view"])
+    return issue_token(2, "ivan", ["users"], ["f5.view"])

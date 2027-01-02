@@ -2,7 +2,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import apps.docs.app as docs
 import apps.nets.app as nets
 import gateway.main as gateway
 
@@ -18,31 +17,8 @@ def app_of(module, cls, port):
 
 
 @pytest.fixture
-def docs_client():
-    # без входа в контекст lifespan не запускается — приложение не ходит в реестр
-    return TestClient(app_of(docs, docs.DocsApp, 8003))
-
-
-@pytest.fixture
 def nets_client():
     return TestClient(app_of(nets, nets.NetsApp, 8004))
-
-
-def test_docs_crud_and_rbac(docs_client, admin_token, reader_token):
-    adm = {"Authorization": f"Bearer {admin_token}"}
-    rd = {"Authorization": f"Bearer {reader_token}"}
-    assert docs_client.get("/api/docs/items").status_code == 401
-    assert docs_client.get("/api/docs/items", headers=rd).status_code == 200
-    assert len(docs_client.get("/api/docs/items", headers=rd).json()) == 2
-    assert docs_client.post("/api/docs/items", json={"title": "x"}, headers=rd).status_code == 403
-    r = docs_client.post("/api/docs/items", json={"title": "x"}, headers=adm)
-    assert r.status_code == 201 and r.json()["title"] == "x" and r.json()["status"] == "active"
-    new_id = r.json()["id"]
-    r = docs_client.put(f"/api/docs/items/{new_id}", json={"title": "y", "status": "draft"}, headers=adm)
-    assert r.status_code == 200 and r.json() == {"id": new_id, "title": "y", "status": "draft"}
-    assert docs_client.delete(f"/api/docs/items/{new_id}", headers=adm).json() == {"ok": True}
-    assert docs_client.get(f"/api/docs/items/{new_id}", headers=adm).status_code == 404
-    assert docs_client.delete(f"/api/docs/items/{new_id}", headers=adm).status_code == 404
 
 
 def test_nets_requires_nets_view(nets_client, admin_token, reader_token):
@@ -54,8 +30,9 @@ def test_nets_requires_nets_view(nets_client, admin_token, reader_token):
 
 def test_app_base_url_uses_port():
     import importlib
-    assert docs.DocsApp(port=8003).base_url == "http://127.0.0.1:8003"
-    assert importlib.import_module("apps.docs.main").PORT == 8003
+    import apps.f5.app as f5
+    assert f5.F5App(port=8003).base_url == "http://127.0.0.1:8003"
+    assert importlib.import_module("apps.f5.main").PORT == 8003
     assert importlib.import_module("apps.nets.main").PORT == 8004
 
 
@@ -86,7 +63,7 @@ def test_register_rejects_bad_payload(gw, body):
 
 def test_menu_filtered_by_perms(gw, admin_token, reader_token):
     manifest = {"name": "docs", "title": "Docs", "menu": [
-        {"path": "/a", "permission": "docs.view", "order": 2},
+        {"path": "/a", "permission": "f5.view", "order": 2},
         {"path": "/b", "permission": "secret.view", "order": 1},
     ]}
     gw.post("/internal/register", json={**manifest, "base_url": "http://127.0.0.1:8003"}, headers=INTERNAL)

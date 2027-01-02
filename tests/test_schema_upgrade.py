@@ -68,7 +68,7 @@ def test_add_missing_columns_upgrades_old_schema(tmp_path):
 
 
 def test_add_missing_columns_is_noop_for_fresh_database(tmp_path):
-    import apps.docs.app as docs
+    import apps.nets.app as docs
     engine = create_engine(f"sqlite:///{tmp_path / 'new.db'}")
     docs.Base.metadata.create_all(engine)
     assert add_missing_columns(engine, docs.Base.metadata) == []

@@ -15,6 +15,12 @@ const paths = {
   alert: 'M12 4 2 20h20L12 4zM12 10v5M12 18h.01',
   check: 'M5 12l4 4L19 6',
   menu: 'M4 7h16M4 12h16M4 17h16',
+  layers: 'M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5',
+  chevron: 'M8 10l4 4 4-4',
+  restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
+  download: 'M12 4v12M7 11l5 5 5-5M5 20h14',
+  x: 'M6 6l12 12M18 6L6 18',
 }
 defineProps({ name: { type: String, default: 'folder' }, size: { type: Number, default: 18 } })
 </script>

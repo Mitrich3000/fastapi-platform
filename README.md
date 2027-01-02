@@ -16,7 +16,7 @@ python run_demo.py
 | --- | --- | --- |
 | auth | 8001 | вход (LDAP-заглушка), группы, права, JWT |
 | gateway | 8002 | реестр манифестов, /api/me/menu, прокси к приложениям |
-| docs | 8003 | приложение «Документы» (CRUD, свои таблицы) |
+| f5 | 8003 | приложение «Балансировщики» — публикации GTM/LTM (таблица `cmdb.net_f5_publications`) |
 | nets | 8004 | приложение «Сетевое оборудование» |
 
 Пользователи: admin/admin123 (все права), ivan/ivan123 (только чтение).
@@ -67,12 +67,29 @@ pip install pgserver
 pytest tests/test_postgres.py
 ```
 
+## Приложение «Балансировщики» (f5)
+
+Работает с таблицей `cmdb.net_f5_publications` в Postgres. Структуру таблицы
+задаёт сама база, приложение её не пересоздаёт. Для локального демо без
+`DATABASE_URL` создаётся такая же таблица в SQLite с несколькими примерами.
+
+- Запись однозначно задаётся тройкой (устройство, FQDN, виртуальный сервер) —
+  по ней построен идентификатор `id`, который API отдаёт наружу. Эти три поля
+  нельзя изменить у существующей записи.
+- Удаление мягкое: `DELETE` проставляет `deleted_at`, данные остаются.
+  Список с `?include_deleted=true` показывает и такие записи,
+  `POST /api/f5/publications/{id}/restore` возвращает запись.
+- Создание записи с ключом ранее удалённой восстанавливает её.
+- Варианты роли берутся из типа `cmdb.role_type`. По умолчанию приложение
+  считает, что это `ACTIVE` и `STANDBY`; при другом наборе задайте переменную
+  окружения `F5_ROLES` (через запятую).
+
 ## Проверка RBAC
 
 1. Под ivan: GET http://127.0.0.1:8002/api/nets/devices с Bearer-токеном
    вернёт 403 (нет права nets.view).
 2. Под admin выдайте право: PUT /admin/groups/2/permissions
-   с {"permissions": ["docs.view", "docs.edit", "nets.view", "nets.edit"]}.
+   с {"permissions": ["f5.view", "f5.edit", "nets.view", "nets.edit"]}.
 3. Перезайдите под ivan — пункт «Сетевое оборудование» появится в меню,
    а запросы вернут данные. Права зашиты в токен, поэтому нужен перезаход.
 
@@ -108,7 +125,7 @@ python run_demo.py
 | sub | ivan | логин (из LDAP) |
 | uid | 2 | локальный id |
 | groups | ["users"] | локальные группы RBAC |
-| perms | ["docs.view"] | права из групп на момент выпуска |
+| perms | ["f5.view"] | права из групп на момент выпуска |
 | iat / exp | unix time | выпуск / срок (15 мин) |
 | jti | hex | уникальный id токена (для логов; отзыва токенов пока нет) |
 
@@ -117,7 +134,7 @@ python run_demo.py
 
 ## Границы данных: приложения не читают таблицу users
 
-Сервисы приложений (`docs`, `nets`, `workers` и любые созданные через
+Сервисы приложений (`f5`, `nets`, `workers` и любые созданные через
 `create_app.py`) **не обращаются к базе auth и не читают таблицу `users`**.
 О пользователе они знают только то, что лежит в JWT и проверяется
 `shared.deps.get_current_user`:
@@ -126,7 +143,7 @@ python run_demo.py
 | --- | --- |
 | `uid` | идентификатор пользователя — его записывают в поля вида `owner_id` |
 | `sub` | логин — для подписи в записях и логов |
-| `perms` | права: `require_permission("docs.edit")` открывает эндпоинт |
+| `perms` | права: `require_permission("f5.edit")` открывает эндпоинт |
 | `groups` | группы RBAC, если приложению нужна логика по группам |
 
 Почему так, а не общий доступ к `users`:
@@ -202,7 +219,7 @@ docker compose up --build
 
 ## Values для Kubernetes
 
-values/auth.yaml, values/gateway.yaml, values/docs.yaml, values/nets.yaml,
+values/auth.yaml, values/gateway.yaml, values/f5.yaml, values/nets.yaml,
 values/workers.yaml — образец под общий Helm-чарт: Deployment, Service,
 Ingress-правило и миграция. Новое приложение = values-файл от create_app.py +
 helm install. Секреты подключайте из Secret, а не храните в values-файле.

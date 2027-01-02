@@ -1,9 +1,9 @@
-# docs: демо-приложение «Документы»
-name: docs
-image: registry.local/apps/docs
+# f5: приложение «Балансировщики» (таблица cmdb.net_f5_publications)
+name: f5
+image: registry.local/apps/f5
 tag: 1.0.0
 port: 8000
-ingressPath: /api/docs
+ingressPath: /api/f5
 replicas: 1
 resources:
   requests: { cpu: 100m, memory: 256Mi }
@@ -12,4 +12,4 @@ env:
   AUTH_URL: http://auth.apps.svc:8000
   REGISTRY_URL: http://gateway.apps.svc:8000
   INTERNAL_TOKEN: <вставьте из Secret>   # тот же, что у auth и gateway
-  APP_BASE_URL: http://docs.apps.svc:8000 # адрес, по которому gateway обращается к сервису
+  APP_BASE_URL: http://f5.apps.svc:8000 # адрес, по которому gateway обращается к сервису

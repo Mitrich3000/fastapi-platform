@@ -35,10 +35,16 @@ async function request(url, { method = 'GET', body } = {}) {
   return data
 }
 
+function withQuery(url, params) {
+  const q = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '' && v !== false))
+  return q.size ? `${url}?${q}` : url
+}
+
 export const api = {
   login: (username, password) => request('/auth-api/login', { method: 'POST', body: { username, password } }),
   menu: () => request('/api/me/menu'),
-  list: (base) => request(base),
+  list: (base, params) => request(withQuery(base, params)),
+  restore: (base, id) => request(`${base}/${id}/restore`, { method: 'POST' }),
   create: (base, item) => request(base, { method: 'POST', body: item }),
   update: (base, id, item) => request(`${base}/${id}`, { method: 'PUT', body: item }),
   remove: (base, id) => request(`${base}/${id}`, { method: 'DELETE' }),
